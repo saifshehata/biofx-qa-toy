@@ -1,0 +1,16 @@
+name: biofx-qa-toy
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - openjdk=17
+  - nextflow=24.04.0
+  - bwa-mem2=2.2.1
+  - samtools=1.20
+  - bcftools=1.20
+  - fastqc=0.12.1
+  - pip
+  - pip:
+      - pytest==8.2.0
+      - pytest-benchmark==4.0.0

@@ -1,0 +1,7 @@
+Requirement,Test,Evidence,Status
+VCF produced,test_vcf_exists,pytest,PASS
+VCF indexed,test_vcf_index_exists,pytest,PASS
+Header reference,test_vcf_header_has_reference,pytest,PASS
+SNP count sane,test_vcf_stats_reasonable,pytest,PASS
+Tools pinned,tools.bats,bats,PASS
+CALL produces index,call.nftest,nf-test,PASS

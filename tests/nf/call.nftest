@@ -1,0 +1,18 @@
+describe "CALL process" {
+  test "produces indexed VCF" {
+    when {
+      params {
+        ref     = "data/ref/mini_ref.fa"
+        targets = "data/input/targets.bed"
+        reads   = "data/input/sample_{R1,R2}.fastq.gz"
+      }
+      process {
+        withName: CALL
+      }
+    }
+    then {
+      assert path("*.vcf.gz").exists()
+      assert path("*.vcf.gz.tbi").exists()
+    }
+  }
+}
