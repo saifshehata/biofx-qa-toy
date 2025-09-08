@@ -47,7 +47,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/work -w /work toyqa bash -lc '
             set -euo pipefail
-            pytest -q tests/test_pipeline_outputs.py
+            pytest -q tests/python/test_pipeline_outputs.py
           '
 
       # 6) Run bats (shell-level sanity: tools present, outputs exist, SNP grep)
