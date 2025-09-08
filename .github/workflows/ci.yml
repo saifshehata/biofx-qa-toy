@@ -45,7 +45,7 @@ jobs:
       # 5) Run pytest (checks files exist, VCF non-empty, known SNP present)
       - name: Pytest
         run: |
-          docker run --rm -v "$PWD":/work -w /work toyqa bash -lc '
+          docker run --rm -v "$PWD":/work -w /work -e OUTDIR=results_ci toyqa bash -lc '
             set -euo pipefail
             pytest -q tests/python/test_pipeline_outputs.py
           '
@@ -53,7 +53,7 @@ jobs:
       # 6) Run bats (shell-level sanity: tools present, outputs exist, SNP grep)
       - name: Bats
         run: |
-          docker run --rm -v "$PWD":/work -w /work toyqa bash -lc '
+          docker run --rm -v "$PWD":/work -w /work -e OUTDIR=results_ci toyqa bash -lc '
             set -euo pipefail
             bats tests/bash
           '

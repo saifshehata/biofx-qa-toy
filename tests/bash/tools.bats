@@ -2,6 +2,8 @@
 
 # run these from the repo root (where results/ lives)
 
+OUTDIR="${OUTDIR:-results}"
+
 @test "bwa-mem2 is available" {
   run bash -lc "bwa-mem2 version 2>/dev/null | head -n 1 || bwa-mem2 2>&1 | head -n 1"
   [ "$status" -eq 0 ]
