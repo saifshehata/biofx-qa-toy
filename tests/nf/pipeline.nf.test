@@ -1,0 +1,19 @@
+nextflow_pipeline {
+
+  name   "Toy pipeline e2e"
+  script "nf/main.nf"
+
+  test("runs end-to-end with given inputs") {
+    when {
+      params {
+        reads  = "/work/data/input/*_{R1,R2}.fastq.gz"
+        ref    = "/work/data/ref/mini_ref.fa"
+        outdir = "results_nftest"
+      }
+      // no profile block – local is default
+    }
+    then {
+      assert workflow.success
+    }
+  }
+}

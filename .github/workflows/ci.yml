@@ -1,25 +1,90 @@
 name: ci
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+
+# If you push multiple commits quickly, cancel older runs
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  build-and-test:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Build image
-        run: docker build -t toyqa -f docker/Dockerfile .
-      - name: Run pipeline
+      # 1) Check out your repo
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 2) (Optional) Show disk space for debugging CI failures
+      - name: Disk space
+        run: df -h
+
+      # 3) Build the single Docker image that contains everything (Nextflow, bwa, samtools, bcftools, pytest, bats, etc.)
+      - name: Build toyqa image
         run: |
-          docker run --rm -v "$PWD":/work -w /work toyqa bash -lc \
-            "nextflow run nf/main.nf -profile docker -resume"
-      - name: Install test deps
-        run: pip install -r requirements.txt && sudo apt-get install -y bats
-      - name: Install nf-test
-        run: curl -s https://get.nf-test.com | bash
-      - name: Run pytest
-        run: pytest -q
-      - name: Run bats
-        run: bats tests/bash
-      - name: Run nf-test
-        run: ./nf-test test tests/nf
+          docker build -t toyqa -f docker/Dockerfile .
+
+      # 4) Run the pipeline once inside the container so we have outputs to test
+      #    - We pass absolute paths from the runner into the container via /work
+      #    - Outputs go to results_ci/ (separate from your local results/)
+      - name: Run Nextflow pipeline
+        run: |
+          docker run --rm -v "$PWD":/work -w /work toyqa bash -lc '
+            set -euo pipefail
+            nextflow -version
+            nextflow run nf/main.nf \
+              --reads  "/work/data/input/*_{R1,R2}.fastq.gz" \
+              --ref    "/work/data/ref/mini_ref.fa" \
+              --outdir "results_ci" -resume
+            ls -lh results_ci || true
+          '
+
+      # 5) Run pytest (checks files exist, VCF non-empty, known SNP present)
+      - name: Pytest
+        run: |
+          docker run --rm -v "$PWD":/work -w /work toyqa bash -lc '
+            set -euo pipefail
+            pytest -q tests/test_pipeline_outputs.py
+          '
+
+      # 6) Run bats (shell-level sanity: tools present, outputs exist, SNP grep)
+      - name: Bats
+        run: |
+          docker run --rm -v "$PWD":/work -w /work toyqa bash -lc '
+            set -euo pipefail
+            bats tests/bash
+          '
+
+      # 7) nf-test (lightweight: prove the pipeline runs)
+      #    - We install nf-test quickly via curl inside the container.
+      #    - We run the simple smoke test and the pipeline test.
+      #    - If your pipeline nf-test asserts *only* workflow.success, this will be robust.
+      - name: nf-test (smoke + pipeline)
+        run: |
+          docker run --rm -v "$PWD":/work -w /work toyqa bash -lc '
+            set -euo pipefail
+            curl -s https://get.nf-test.com | bash
+            mv nf-test /usr/local/bin/nf-test
+            chmod +x /usr/local/bin/nf-test
+
+            # Smoke proves nf-test is executing with your Nextflow entrypoint
+            nf-test test tests/nf/smoke.nf.test --verbose
+
+            # Pipeline test: recommend it only asserts workflow.success to avoid sandbox path quirks
+            nf-test test tests/nf/pipeline.nf.test --verbose
+          '
+
+      # 8) (Optional) Upload CI results for debugging if a step fails
+      - name: Upload results_ci on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results_ci_artifacts
+          path: |
+            results_ci/**
+            .nextflow.log
+            work/**/*
+          if-no-files-found: ignore

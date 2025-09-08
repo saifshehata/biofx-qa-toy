@@ -1,0 +1,16 @@
+# Nextflow scratch directories
+work/
+.nextflow*
+.nextflow/
+.nf-test/
+
+# Results (regenerate in CI)
+results/
+results_*/
+
+# Python
+__pycache__/
+*.pyc
+
+# Logs
+*.log

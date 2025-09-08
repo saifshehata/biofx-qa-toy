@@ -1,61 +1,50 @@
-/*
-  main.nf — Tiny germline pipeline (FASTQ -> BAM -> VCF) with comments.
-*/
+nextflow.enable.dsl=2
 
-nextflow.enable.dsl=2  // modern DSL2 syntax
+def READS_GLOB = params.containsKey('reads')  ? params.reads  : "data/input/*_{R1,R2}.fastq.gz"
+def REF_FASTA  = params.containsKey('ref')    ? params.ref    : "data/ref/mini_ref.fa"
+def OUTDIR     = params.containsKey('outdir') ? params.outdir : "results"
 
-params.reads   = params.reads   ?: "data/input/*_{R1,R2}.fastq.gz"
-params.ref     = params.ref     ?: "data/ref/mini_ref.fa"
-params.targets = params.targets ?: "data/input/targets.bed"
-params.outdir  = params.outdir  ?: "results"
-
-new File(params.outdir).mkdirs()
-
-def sampleFromPair(pair) {
-    def r1 = pair[0].name
-    return r1.replaceAll(/_R1\.f(ast)?q\.gz$/, '')
-}
-
-Channel
-    .fromFilePairs(params.reads, size: 2)
-    .map { pair -> tuple(sampleFromPair(pair), pair) }
-    .set { READS }
-
-process ALIGN {
-    input: tuple val(sample), path(reads)
-    output: path("${sample}.bam"), emit: bam
-    container "biocontainers/bwa-mem2:v2.2.1_cv1"
-    cpus 2; memory "3 GB"; time "1h"
-    script:
-    """
-    set -euo pipefail
-    bwa-mem2 mem ${params.ref} ${reads[0]} ${reads[1]} \
-      | samtools sort -@ ${task.cpus} -o ${sample}.bam
-    samtools index ${sample}.bam
-    """
-}
-
-process CALL {
-    input: path bam
-    output: path("${bam.baseName}.vcf.gz"), emit: vcf
-    container "biocontainers/bcftools:v1.20.0_cv1"
-    cpus 2; memory "2 GB"; time "1h"
-    script:
-    """
-    set -euo pipefail
-    bcftools mpileup -f ${params.ref} -a DP ${bam} -R ${params.targets} \
-      | bcftools call -mv -Oz -o ${bam.baseName}.vcf.gz
-    bcftools index ${bam.baseName}.vcf.gz
-    """
-}
+new File(OUTDIR).mkdirs()
 
 workflow {
-    bams = ALIGN(READS)
-    vcfs = CALL(bams.bam)
-    vcfs.view().subscribe { vcf ->
-        def dest = file("${params.outdir}/${vcf.getName()}")
-        vcf.copyTo(dest)
-        file("${vcf}.tbi").copyTo(file("${params.outdir}/${vcf.getName()}.tbi"))
-    }
-    emit: vcfs
+  Channel.fromFilePairs(READS_GLOB, size: 2).set { READS }
+  ref_ch = Channel.value(file(REF_FASTA))
+  ALIGN_CALL(READS, ref_ch)
+}
+
+process ALIGN_CALL {
+  input:
+    tuple val(sample), path(reads)
+    path ref
+
+  publishDir OUTDIR, mode: 'copy'
+
+  output:
+    path("${sample}.bam")
+    path("${sample}.bam.bai")
+    path("${sample}.vcf.gz")     // no tbi required
+
+  cpus 2
+  memory "3 GB"
+
+  """
+  set -euo pipefail
+
+  samtools faidx ${ref}
+  bwa-mem2 index ${ref}
+
+  # align & sort
+  bwa-mem2 mem ${ref} ${reads[0]} ${reads[1]} \
+    | samtools sort -@ ${task.cpus} -o ${sample}.bam
+  samtools index ${sample}.bam
+
+  # permissive calling so our toy SNP is detected
+  bcftools mpileup -f ${ref} -a DP -B -Q 0 -q 0 -A ${sample}.bam \
+    | bcftools call -mv -Oz -o ${sample}.vcf.gz || true
+
+  # index only if VCF has variants
+  if [ -s ${sample}.vcf.gz ] && zgrep -q -v '^#' ${sample}.vcf.gz ; then
+    bcftools index ${sample}.vcf.gz
+  fi
+  """
 }

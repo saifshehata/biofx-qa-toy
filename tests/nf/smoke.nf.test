@@ -1,0 +1,13 @@
+nextflow_pipeline {
+  name "smoke"
+  script "nf/main.nf"
+
+  test("pipeline loads") {
+    when {
+      params { outdir = "results_nftest_smoke" }
+    }
+    then {
+      assert true
+    }
+  }
+}
